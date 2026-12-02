@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+:root {
+  /* Charcoal & Electric Blue Design Tokens */
+  --bams-charcoal: #202631;
+  --bams-charcoal-secondary: #39485b;
+  --bams-electric-blue: #3979d5;
+  --bams-electric-blue-hover: #2d67bc;
+  --bams-bg: #f3f5f8;
+  --bams-surface: #ffffff;
+  --bams-surface-subtle: #f8fafc;
+  --bams-text: #202631;
+  --bams-text-secondary: #697586;
+  --bams-border: #e2e7ee;
+  --bams-hover: #eaf1fc;
+
+  /* Semantic Status Tokens */
+  --bams-success: #16845b;
+  --bams-warning: #c58a28;
+  --bams-error: #c44747;
+  --bams-info: #3979d5;
+
+  /* Mapped Tailwind Theme Variables */
+  --background: var(--bams-bg);
+  --foreground: var(--bams-text);
+  --primary: var(--bams-electric-blue);
+  --primary-foreground: var(--bams-surface);
+  --secondary: var(--bams-charcoal);
+  --secondary-foreground: var(--bams-surface);
+  --accent: var(--bams-electric-blue);
+  --accent-foreground: var(--bams-surface);
+  --muted: var(--bams-bg);
+  --muted-foreground: var(--bams-text-secondary);
+  --card: var(--bams-surface);
+  --card-foreground: var(--bams-text);
+  --border: var(--bams-border);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --font-sans: var(--font-sans-primary), var(--font-noto-devanagari), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono-primary), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:focus-visible {
+  outline: 2px solid var(--bams-electric-blue);
+  outline-offset: 2px;
+}
+
+/* Subtle architectural surface utilities */
+.bams-card {
+  background-color: var(--bams-surface);
+  border: 1px solid var(--bams-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(32, 38, 49, 0.04);
+}
+
+.bams-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

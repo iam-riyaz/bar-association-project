@@ -1,0 +1,1335 @@
+// =============================================================================
+// Bar Association Management System — Complete Centralized PostgreSQL Schema
+// 37 Core Domain Entities + Session/Reset Infrastructure
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  LOCKED
+}
+
+enum PortalType {
+  MEMBER
+  ADMIN
+}
+
+enum MemberStatus {
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  RESIGNED
+  DECEASED
+}
+
+enum ApplicationStatus {
+  PENDING
+  UNDER_REVIEW
+  CORRECTION_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum RenewalApplicationStatus {
+  PENDING
+  UNDER_REVIEW
+  PAYMENT_PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum IdCardStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  REPLACED
+}
+
+enum CommitteeSessionType {
+  GOVERNING
+  ELDERS
+  SPECIAL
+}
+
+enum PaymentMode {
+  RAZORPAY
+  CASH
+  CHEQUE
+  DD
+  BANK_TRANSFER
+  UPI_MANUAL
+}
+
+enum PaymentStatus {
+  PENDING
+  INITIATED
+  CAPTURED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum AdjustmentType {
+  WAIVER
+  REFUND
+  LATE_FEE
+  CORRECTION
+}
+
+enum VehicleType {
+  TWO_WHEELER
+  FOUR_WHEELER
+}
+
+enum PassStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  REVOKED
+}
+
+enum RegistrationStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+  REVOKED
+}
+
+enum ComplaintStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+  CLOSED
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ElectionStatus {
+  DRAFT
+  SCHEDULED
+  NOMINATION_OPEN
+  NOMINATION_CLOSED
+  VOTER_LIST_PUBLISHED
+  COMPLETED
+  CANCELLED
+}
+
+enum NominationStatus {
+  SUBMITTED
+  UNDER_SCRUTINY
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+  ARCHIVED
+}
+
+enum NoticeType {
+  NOTICE
+  CIRCULAR
+  ANNOUNCEMENT
+  ELECTION_NOTICE
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESPONDED
+  CLOSED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  READ
+}
+
+// =============================================================================
+// 1–3. USERS, ROLES, PERMISSIONS & AUTH SESSIONS
+// =============================================================================
+
+model Role {
+  id          String           @id @default(cuid())
+  code        String           @unique // SUPER_ADMIN, ADMIN, SECRETARY, TREASURER, MEMBERSHIP_CLERK, CONTENT_MANAGER, ELECTION_OFFICER, COMPLAINT_OFFICER, VIEWER, MEMBER
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  code        String           @unique // e.g., members:read, members:approve, payments:record_manual
+  module      String
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  roles       RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                  String     @id @default(cuid())
+  email               String     @unique
+  mobile              String?    @unique
+  fullName            String
+  passwordHash        String
+  roleId              String
+  status              UserStatus @default(ACTIVE)
+  emailVerifiedAt     DateTime?
+  mobileVerifiedAt    DateTime?
+  failedLoginAttempts Int        @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  role                 Role                 @relation(fields: [roleId], references: [id])
+  sessions             Session[]
+  passwordResetTokens  PasswordResetToken[]
+  member               Member?
+  notifications        Notification[]
+  notificationPreference NotificationPreference?
+  activityLogs         ActivityLog[]
+  reviewedApplications MembershipApplication[] @relation("ApplicationReviewer")
+  reviewedRenewals     MembershipRenewal[]     @relation("RenewalReviewer")
+  verifiedDocuments    MemberDocument[]     @relation("DocumentVerifier")
+  issuedIdCards        MembershipIdCard[]   @relation("IdCardIssuer")
+  recordedPayments     Payment[]            @relation("PaymentRecorder")
+  paymentAdjustments   PaymentAdjustment[]  @relation("AdjustmentActor")
+  reviewedVehiclePasses VehiclePass[]       @relation("VehiclePassReviewer")
+  reviewedClerks       ClerkRegistration[]  @relation("ClerkReviewer")
+  reviewedInterns      InternRegistration[] @relation("InternReviewer")
+  assignedComplaints   ComplaintAssignment[] @relation("ComplaintAssignee")
+  complaintAssignmentsMade ComplaintAssignment[] @relation("ComplaintAssigner")
+  reviewedNominations  Nomination[]         @relation("NominationReviewer")
+  authoredNews         News[]               @relation("NewsAuthor")
+  authoredNotices      Notice[]             @relation("NoticeAuthor")
+  authoredEvents       Event[]              @relation("EventAuthor")
+  uploadedDocuments    Document[]           @relation("DocumentUploader")
+  uploadedMemberDocuments MemberDocument[]  @relation("MemberDocumentUploader")
+  respondedEnquiries   Enquiry[]            @relation("EnquiryResponder")
+
+  @@index([roleId])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model Session {
+  id         String     @id @default(cuid())
+  userId     String
+  tokenHash  String     @unique
+  portalType PortalType
+  ipAddress  String?
+  userAgent  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+// =============================================================================
+// 4–9. MEMBERS, APPLICATIONS, CATEGORIES, HISTORY, DOCUMENTS & ID CARDS
+// =============================================================================
+
+model MembershipCategory {
+  id              String   @id @default(cuid())
+  code            String   @unique // ORDINARY, LIFE, ASSOCIATE, SENIOR, HONORARY
+  name            String
+  description     String?
+  durationMonths  Int?     // null for lifetime
+  isVotingEligible Boolean @default(true)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  members         Member[]
+  applications    MembershipApplication[]
+  histories       MembershipHistory[]
+  feeStructures   FeeStructure[]
+
+  @@map("membership_categories")
+}
+
+model Member {
+  id                   String       @id @default(cuid())
+  userId               String?      @unique
+  membershipNumber     String       @unique
+  enrollmentNumber     String       @unique
+  enrollmentDate       DateTime
+  stateBarCouncil      String
+  copNumber            String?      @unique
+  categoryId           String
+  fullName             String
+  fatherOrSpouseName   String?
+  dateOfBirth          DateTime?
+  email                String       @unique
+  mobile               String       @unique
+  residentialAddress   String?
+  chamberAddress       String?
+  photoUrl             String?
+  signatureUrl         String?
+  status               MemberStatus @default(ACTIVE)
+  joinedAt             DateTime     @default(now())
+  validUntil           DateTime?
+  showInPublicDirectory Boolean     @default(true)
+  deletedAt            DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  user                 User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  category             MembershipCategory    @relation(fields: [categoryId], references: [id])
+  application          MembershipApplication?
+  histories            MembershipHistory[]
+  documents            MemberDocument[]
+  idCards              MembershipIdCard[]
+  renewals             MembershipRenewal[]
+  committeeMemberships CommitteeMember[]
+  payments             Payment[]
+  receipts             Receipt[]
+  vehiclePasses        VehiclePass[]
+  supervisedClerks     ClerkRegistration[]
+  supervisedInterns    InternRegistration[]
+  complaints           Complaint[]
+  candidacies          Candidate[]
+  voterEntries         VoterList[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([fullName])
+  @@index([membershipNumber])
+  @@index([enrollmentNumber])
+  @@index([email])
+  @@index([mobile])
+  @@index([status, deletedAt])
+  @@index([deletedAt, createdAt])
+  @@index([validUntil])
+  @@index([deletedAt])
+  @@index([showInPublicDirectory, status, deletedAt])
+  @@index([status, deletedAt, validUntil])
+  @@map("members")
+}
+
+model MembershipApplication {
+  id                  String            @id @default(cuid())
+  applicationNumber   String            @unique
+  fullName            String
+  fatherOrSpouseName  String?
+  dateOfBirth         DateTime?
+  email               String
+  mobile              String
+  residentialAddress  String
+  chamberAddress      String?
+  enrollmentNumber    String
+  enrollmentDate      DateTime
+  stateBarCouncil     String
+  copNumber           String?
+  categoryId          String
+  photoUrl            String?
+  signatureUrl        String?
+  status              ApplicationStatus @default(PENDING)
+  reviewRemarks       String?
+  correctionNotes     String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  approvedMemberId    String?           @unique
+  deletedAt           DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  category            MembershipCategory @relation(fields: [categoryId], references: [id])
+  reviewedBy          User?              @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  approvedMember      Member?            @relation(fields: [approvedMemberId], references: [id], onDelete: SetNull)
+  documents           MemberDocument[]
+
+  @@index([status])
+  @@index([enrollmentNumber])
+  @@index([email])
+  @@index([mobile])
+  @@index([applicationNumber])
+  @@index([fullName])
+  @@index([status, deletedAt])
+  @@index([deletedAt, createdAt])
+  @@index([categoryId, status])
+  @@index([deletedAt])
+  @@map("membership_applications")
+}
+
+model MembershipHistory {
+  id             String       @id @default(cuid())
+  memberId       String
+  categoryId     String
+  previousStatus MemberStatus?
+  newStatus      MemberStatus
+  effectiveFrom  DateTime     @default(now())
+  effectiveUntil DateTime?
+  reason         String?
+  recordedBy     String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  member         Member             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  category       MembershipCategory @relation(fields: [categoryId], references: [id])
+
+  @@index([memberId])
+  @@index([effectiveFrom])
+  @@map("membership_history")
+}
+
+model RenewalPeriod {
+  id             String              @id @default(cuid())
+  title          String
+  year           Int                 @unique
+  startDate      DateTime
+  dueDate        DateTime
+  gracePeriodEnd DateTime?
+  feeAmount      Decimal             @db.Decimal(12, 2)
+  lateFeeAmount  Decimal             @default(0) @db.Decimal(12, 2)
+  isActive       Boolean             @default(true)
+  description    String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  renewals       MembershipRenewal[]
+
+  @@map("renewal_periods")
+}
+
+model MembershipRenewal {
+  id                  String                   @id @default(cuid())
+  renewalNumber       String                   @unique
+  memberId            String
+  periodId            String?
+  renewalYear         Int
+  currentValidUntil   DateTime?
+  requestedValidUntil DateTime?
+  status              RenewalApplicationStatus @default(PENDING)
+  declarationSigned   Boolean                  @default(true)
+  activePracticeProof String?
+  chamberOrOffice     String?
+  contactMobile       String?
+  contactEmail        String?
+  amount              Decimal                  @db.Decimal(12, 2)
+  lateFee             Decimal                  @default(0) @db.Decimal(12, 2)
+  rejectionReason     String?
+  reviewRemarks       String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  paymentId           String?                  @unique
+  deletedAt           DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  member              Member                   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  period              RenewalPeriod?           @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  reviewedBy          User?                    @relation("RenewalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  payment             Payment?                 @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  documents           MemberDocument[]
+
+  @@index([memberId])
+  @@index([status])
+  @@index([renewalYear])
+  @@index([periodId])
+  @@index([status, deletedAt])
+  @@index([deletedAt, createdAt])
+  @@map("membership_renewals")
+}
+
+model MemberDocument {
+  id                 String                     @id @default(cuid())
+  memberId           String?
+  applicationId      String?
+  renewalId          String?
+  vehiclePassId      String?
+  clerkId            String?
+  internId           String?
+  title              String?
+  documentType       String                     // ENROLLMENT_CERT, COP_CERT, ID_PROOF, ADDRESS_PROOF, PHOTOGRAPH, SIGNATURE, MEMBERSHIP_APPLICATION, RENEWAL_DOC, VEHICLE_DOC, CLERK_INTERN_DOC, OTHER
+  fileName           String
+  storageKey         String                     @unique
+  mimeType           String
+  sizeBytes          Int
+  isPrivate          Boolean                    @default(true)
+  version            Int                        @default(1)
+  parentDocumentId   String?
+  isLatest           Boolean                    @default(true)
+  expiresAt          DateTime?
+  rejectionReason    String?
+  verificationStatus DocumentVerificationStatus @default(PENDING)
+  verificationNotes  String?
+  verifiedById       String?
+  verifiedAt         DateTime?
+  uploaderId         String?
+  deletedAt          DateTime?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  member             Member?                @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  application        MembershipApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  renewal            MembershipRenewal?     @relation(fields: [renewalId], references: [id], onDelete: SetNull)
+  vehiclePass        VehiclePass?           @relation(fields: [vehiclePassId], references: [id], onDelete: Cascade)
+  clerk              ClerkRegistration?     @relation(fields: [clerkId], references: [id], onDelete: Cascade)
+  intern             InternRegistration?    @relation(fields: [internId], references: [id], onDelete: Cascade)
+  verifiedBy         User?                  @relation("DocumentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  uploader           User?                  @relation("MemberDocumentUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+  previousVersion    MemberDocument?        @relation("DocumentVersions", fields: [parentDocumentId], references: [id], onDelete: SetNull)
+  nextVersions       MemberDocument[]       @relation("DocumentVersions")
+
+  @@index([memberId])
+  @@index([applicationId])
+  @@index([renewalId])
+  @@index([vehiclePassId])
+  @@index([clerkId])
+  @@index([internId])
+  @@index([verificationStatus])
+  @@index([documentType])
+  @@index([isLatest])
+  @@index([expiresAt])
+  @@index([parentDocumentId])
+  @@index([verificationStatus, createdAt])
+  @@index([documentType, verificationStatus])
+  @@index([deletedAt, createdAt])
+  @@index([memberId, isLatest, deletedAt])
+  @@map("member_documents")
+}
+
+model MembershipIdCard {
+  id                String       @id @default(cuid())
+  memberId          String
+  cardNumber        String       @unique
+  verificationToken String       @unique
+  issuedAt          DateTime     @default(now())
+  validUntil        DateTime?
+  status            IdCardStatus @default(ACTIVE)
+  revokedAt         DateTime?
+  revocationReason  String?
+  issuedById        String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  member            Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  issuedBy          User?        @relation("IdCardIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+
+  @@index([memberId])
+  @@index([status])
+  @@map("membership_id_cards")
+}
+
+// =============================================================================
+// 10–11. COMMITTEE SESSIONS & COMMITTEE MEMBERS
+// =============================================================================
+
+model CommitteeSession {
+  id          String               @id @default(cuid())
+  title       String
+  sessionType CommitteeSessionType @default(GOVERNING)
+  startDate   DateTime
+  endDate     DateTime?
+  isCurrent   Boolean              @default(false)
+  description String?
+  deletedAt   DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  members     CommitteeMember[]
+
+  @@index([isCurrent])
+  @@index([sessionType])
+  @@index([deletedAt, createdAt])
+  @@index([startDate, endDate])
+  @@map("committee_sessions")
+}
+
+model CommitteeMember {
+  id             String   @id @default(cuid())
+  sessionId      String
+  memberId       String?
+  fullName       String
+  designation    String   // President, General Secretary, Senior Vice President, Treasurer, Executive Member
+  displayOrder   Int      @default(100)
+  photoUrl       String?
+  bio            String?
+  chamberOffice  String?
+  publicEmail    String?
+  publicPhone    String?
+  isFormerLeader Boolean  @default(false)
+  deletedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  session        CommitteeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  member         Member?          @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId])
+  @@index([memberId])
+  @@index([displayOrder])
+  @@map("committee_members")
+}
+
+// =============================================================================
+// 12–16. FEES, PAYMENTS, ADJUSTMENTS & RECEIPTS
+// =============================================================================
+
+model FeeCategory {
+  id          String   @id @default(cuid())
+  code        String   @unique // NEW_MEMBERSHIP, ANNUAL_MEMBERSHIP, RENEWAL, ID_CARD, VEHICLE_PASS, CLERK_REG, INTERN_REG, OTHER
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  structures  FeeStructure[]
+  payments    Payment[]
+
+  @@map("fee_categories")
+}
+
+model FeeStructure {
+  id                   String    @id @default(cuid())
+  feeCategoryId        String
+  membershipCategoryId String?
+  amount               Decimal   @db.Decimal(12, 2)
+  currency             String    @default("INR")
+  effectiveFrom        DateTime
+  effectiveUntil       DateTime?
+  isActive             Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  feeCategory          FeeCategory         @relation(fields: [feeCategoryId], references: [id])
+  membershipCategory   MembershipCategory? @relation(fields: [membershipCategoryId], references: [id], onDelete: SetNull)
+  payments             Payment[]
+
+  @@index([feeCategoryId])
+  @@index([membershipCategoryId])
+  @@index([effectiveFrom])
+  @@map("fee_structures")
+}
+
+model Payment {
+  id                 String        @id @default(cuid())
+  memberId           String
+  feeCategoryId      String
+  feeStructureId     String?
+  amount             Decimal       @db.Decimal(12, 2)
+  currency           String        @default("INR")
+  paymentMode        PaymentMode
+  status             PaymentStatus @default(PENDING)
+  idempotencyKey     String        @unique
+  gatewayOrderId     String?       @unique
+  gatewayPaymentId   String?       @unique
+  gatewaySignature   String?
+  referenceNumber    String?
+  remarks            String?
+  paidAt             DateTime?
+  recordedById       String?
+  metadata           Json?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  member             Member              @relation(fields: [memberId], references: [id])
+  feeCategory        FeeCategory         @relation(fields: [feeCategoryId], references: [id])
+  feeStructure       FeeStructure?       @relation(fields: [feeStructureId], references: [id], onDelete: SetNull)
+  recordedBy         User?               @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  adjustments        PaymentAdjustment[]
+  receipt            Receipt?
+  renewal            MembershipRenewal?
+
+  @@index([memberId])
+  @@index([feeCategoryId])
+  @@index([status])
+  @@index([paidAt])
+  @@index([status, createdAt])
+  @@index([status, paidAt])
+  @@index([feeCategoryId, status, paidAt])
+  @@index([paymentMode, status])
+  @@index([createdAt])
+  @@index([referenceNumber])
+  @@index([gatewayPaymentId])
+  @@map("payments")
+}
+
+model PaymentAdjustment {
+  id          String         @id @default(cuid())
+  paymentId   String
+  type        AdjustmentType
+  amount      Decimal        @db.Decimal(12, 2)
+  reason      String
+  approvedById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  payment     Payment        @relation(fields: [paymentId], references: [id])
+  approvedBy  User           @relation("AdjustmentActor", fields: [approvedById], references: [id])
+
+  @@index([paymentId])
+  @@index([approvedById])
+  @@map("payment_adjustments")
+}
+
+model Receipt {
+  id            String   @id @default(cuid())
+  receiptNumber String   @unique
+  paymentId     String   @unique
+  memberId      String
+  amount        Decimal  @db.Decimal(12, 2)
+  currency      String   @default("INR")
+  issuedAt      DateTime @default(now())
+  pdfStorageKey String?
+  snapshotJson  Json     // immutable snapshot of member/association/fee details at receipt issuance
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  payment       Payment  @relation(fields: [paymentId], references: [id])
+  member        Member   @relation(fields: [memberId], references: [id])
+
+  @@index([memberId])
+  @@index([issuedAt])
+  @@index([receiptNumber])
+  @@index([createdAt])
+  @@index([memberId, issuedAt])
+  @@map("receipts")
+}
+
+// =============================================================================
+// 17–18. VEHICLE PASSES & VEHICLE DOCUMENTS
+// =============================================================================
+
+model VehiclePass {
+  id                 String      @id @default(cuid())
+  passNumber         String?     @unique
+  memberId           String
+  vehicleRegNumber   String
+  vehicleType        VehicleType
+  ownerName          String
+  passCategory       String      @default("STANDARD")
+  status             PassStatus  @default(PENDING)
+  verificationToken  String?     @unique
+  validFrom          DateTime?
+  validUntil         DateTime?
+  remarks            String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  revokedAt          DateTime?
+  deletedAt          DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  member             Member            @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  reviewedBy         User?             @relation("VehiclePassReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  documents          VehicleDocument[]
+  memberDocuments    MemberDocument[]
+
+  @@index([memberId])
+  @@index([vehicleRegNumber])
+  @@index([status])
+  @@index([passNumber])
+  @@index([vehicleType, status])
+  @@index([deletedAt, createdAt])
+  @@index([validFrom, validUntil])
+  @@map("vehicle_passes")
+}
+
+model VehicleDocument {
+  id            String   @id @default(cuid())
+  vehiclePassId String
+  documentType  String   // RC, DRIVING_LICENSE, INSURANCE
+  fileName      String
+  storageKey    String   @unique
+  mimeType      String
+  sizeBytes     Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  vehiclePass   VehiclePass @relation(fields: [vehiclePassId], references: [id], onDelete: Cascade)
+
+  @@index([vehiclePassId])
+  @@map("vehicle_documents")
+}
+
+// =============================================================================
+// 19–20. CLERK & INTERN REGISTRATIONS
+// =============================================================================
+
+model ClerkRegistration {
+  id                  String             @id @default(cuid())
+  applicationNumber   String             @unique
+  registrationNumber  String?            @unique
+  fullName            String
+  mobile              String
+  email               String?
+  address             String
+  photoUrl            String?
+  supervisingMemberId String
+  supportingDocKey    String?
+  status              RegistrationStatus @default(PENDING)
+  verificationToken   String?            @unique
+  validFrom           DateTime?
+  validUntil          DateTime?
+  remarks             String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  supervisingMember   Member             @relation(fields: [supervisingMemberId], references: [id])
+  reviewedBy          User?              @relation("ClerkReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  documents           MemberDocument[]
+
+  @@index([supervisingMemberId])
+  @@index([status])
+  @@index([fullName])
+  @@index([mobile])
+  @@index([deletedAt, createdAt])
+  @@index([validUntil, status])
+  @@map("clerk_registrations")
+}
+
+model InternRegistration {
+  id                  String             @id @default(cuid())
+  applicationNumber   String             @unique
+  registrationNumber  String?            @unique
+  fullName            String
+  collegeName         String
+  courseName          String
+  academicYear        String
+  mobile              String
+  email               String
+  internshipStart     DateTime
+  internshipEnd       DateTime
+  supervisingMemberId String
+  supportingDocKey    String?
+  status              RegistrationStatus @default(PENDING)
+  verificationToken   String?            @unique
+  remarks             String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  supervisingMember   Member             @relation(fields: [supervisingMemberId], references: [id])
+  reviewedBy          User?              @relation("InternReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  documents           MemberDocument[]
+
+  @@index([supervisingMemberId])
+  @@index([status])
+  @@index([fullName])
+  @@index([collegeName])
+  @@index([deletedAt, createdAt])
+  @@index([internshipStart, internshipEnd])
+  @@map("intern_registrations")
+}
+
+// =============================================================================
+// 21–22. COMPLAINTS & COMPLAINT ASSIGNMENTS
+// =============================================================================
+
+model Complaint {
+  id                String            @id @default(cuid())
+  complaintNumber   String            @unique
+  memberId          String
+  category          String
+  subject           String
+  description       String
+  attachmentKey     String?
+  priority          ComplaintPriority @default(MEDIUM)
+  status            ComplaintStatus   @default(SUBMITTED)
+  officialResponse  String?
+  resolutionSummary String?
+  resolvedAt        DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  member            Member                @relation(fields: [memberId], references: [id])
+  assignments       ComplaintAssignment[]
+
+  @@index([memberId])
+  @@index([status])
+  @@index([priority])
+  @@index([complaintNumber])
+  @@index([category, status])
+  @@index([deletedAt, createdAt])
+  @@index([resolvedAt])
+  @@index([status, priority, deletedAt])
+  @@map("complaints")
+}
+
+model ComplaintAssignment {
+  id            String   @id @default(cuid())
+  complaintId   String
+  assignedToId  String
+  assignedById  String
+  internalNotes String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  complaint     Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  assignedTo    User      @relation("ComplaintAssignee", fields: [assignedToId], references: [id])
+  assignedBy    User      @relation("ComplaintAssigner", fields: [assignedById], references: [id])
+
+  @@index([complaintId])
+  @@index([assignedToId])
+  @@map("complaint_assignments")
+}
+
+// =============================================================================
+// 23–27. ELECTIONS, CANDIDATES, NOMINATIONS, VOTER LISTS & RESULTS
+// =============================================================================
+
+model Election {
+  id              String         @id @default(cuid())
+  title           String
+  sessionYear     String
+  description     String?
+  positions       Json           // array of position titles e.g. ["President", "General Secretary", "Treasurer"]
+  nominationStart DateTime
+  nominationEnd   DateTime
+  scrutinyDate    DateTime?
+  pollingDate     DateTime?
+  status          ElectionStatus @default(DRAFT)
+  deletedAt       DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  candidates      Candidate[]
+  nominations     Nomination[]
+  voterList       VoterList[]
+  results         ElectionResult[]
+
+  @@index([status])
+  @@index([sessionYear])
+  @@index([deletedAt, createdAt])
+  @@index([pollingDate, status])
+  @@map("elections")
+}
+
+model Candidate {
+  id          String   @id @default(cuid())
+  electionId  String
+  memberId    String
+  position    String
+  manifesto   String?
+  isApproved  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  election    Election        @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  member      Member          @relation(fields: [memberId], references: [id])
+  nomination  Nomination?
+  result      ElectionResult?
+
+  @@unique([electionId, memberId, position])
+  @@index([electionId])
+  @@map("candidates")
+}
+
+model Nomination {
+  id               String           @id @default(cuid())
+  electionId       String
+  candidateId      String           @unique
+  nominationNumber String           @unique
+  proposerMemberNo String
+  seconderMemberNo String
+  supportingDocKey String?
+  status           NominationStatus @default(SUBMITTED)
+  scrutinyRemarks  String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  election         Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  candidate        Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  reviewedBy       User?     @relation("NominationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([electionId])
+  @@index([status])
+  @@map("nominations")
+}
+
+model VoterList {
+  id                 String   @id @default(cuid())
+  electionId         String
+  memberId           String
+  voterSerialNumber  String
+  isEligible         Boolean  @default(true)
+  ineligibilityNote  String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  election           Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  member             Member   @relation(fields: [memberId], references: [id])
+
+  @@unique([electionId, memberId])
+  @@unique([electionId, voterSerialNumber])
+  @@index([electionId])
+  @@map("voter_lists")
+}
+
+model ElectionResult {
+  id          String    @id @default(cuid())
+  electionId  String
+  candidateId String    @unique
+  position    String
+  votesCount  Int       @default(0)
+  isWinner    Boolean   @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  election    Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([electionId])
+  @@index([position])
+  @@map("election_results")
+}
+
+// =============================================================================
+// 28–34. CMS (NEWS, NOTICES, EVENTS, GALLERY, DOCUMENTS) & ENQUIRIES
+// =============================================================================
+
+model News {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  title         String
+  summary       String?
+  content       String
+  coverImageUrl String?
+  status        ContentStatus @default(DRAFT)
+  publishedAt   DateTime?
+  authorId      String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  author        User?         @relation("NewsAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([status, publishedAt])
+  @@index([createdAt])
+  @@index([deletedAt, status])
+  @@index([deletedAt])
+  @@map("news")
+}
+
+model Notice {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  title         String
+  noticeType    NoticeType    @default(NOTICE)
+  summary       String?
+  content       String
+  attachmentUrl String?
+  isPinned      Boolean       @default(false)
+  status        ContentStatus @default(DRAFT)
+  publishedAt   DateTime?
+  expiresAt     DateTime?
+  authorId      String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  author        User?         @relation("NoticeAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([status, isPinned, publishedAt])
+  @@index([noticeType])
+  @@index([createdAt])
+  @@index([noticeType, status])
+  @@index([deletedAt, status])
+  @@index([deletedAt])
+  @@map("notices")
+}
+
+model Event {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  title         String
+  summary       String?
+  description   String
+  venue         String?
+  startsAt      DateTime
+  endsAt        DateTime?
+  coverImageUrl String?
+  status        ContentStatus @default(DRAFT)
+  publishedAt   DateTime?
+  authorId      String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  author        User?         @relation("EventAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([status, startsAt])
+  @@index([deletedAt])
+  @@map("events")
+}
+
+model GalleryAlbum {
+  id            String         @id @default(cuid())
+  slug          String         @unique
+  title         String
+  description   String?
+  coverImageUrl String?
+  eventDate     DateTime?
+  status        ContentStatus  @default(DRAFT)
+  publishedAt   DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  images        GalleryImage[]
+
+  @@index([status, eventDate])
+  @@map("gallery_albums")
+}
+
+model GalleryImage {
+  id           String       @id @default(cuid())
+  albumId      String
+  title        String?
+  caption      String?
+  imageUrl     String
+  displayOrder Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  album        GalleryAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@index([albumId, displayOrder])
+  @@map("gallery_images")
+}
+
+model Document {
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  title        String
+  category     String        // CONSTITUTION, RULES, FORMS, CALENDARS, FEE_SCHEDULE, CIRCULARS
+  description  String?
+  fileName     String
+  storageKey   String        @unique
+  mimeType     String
+  sizeBytes    Int
+  isPublic     Boolean       @default(true)
+  status       ContentStatus @default(PUBLISHED)
+  uploadedById String?
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  uploadedBy   User?         @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([category, status])
+  @@index([deletedAt])
+  @@map("documents")
+}
+
+model Enquiry {
+  id            String        @id @default(cuid())
+  fullName      String
+  email         String
+  mobile        String?
+  subject       String
+  message       String
+  status        EnquiryStatus @default(NEW)
+  responseNotes String?
+  respondedById String?
+  respondedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  respondedBy   User?         @relation("EnquiryResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("enquiries")
+}
+
+// =============================================================================
+// 35–37. NOTIFICATIONS, ACTIVITY LOGS & SYSTEM SETTINGS
+// =============================================================================
+
+model Notification {
+  id             String                     @id @default(cuid())
+  userId         String
+  channel        NotificationChannel        @default(IN_APP)
+  templateCode   String
+  title          String
+  message        String
+  dedupeKey      String?                    @unique
+  deliveryStatus NotificationDeliveryStatus @default(SENT)
+  readAt         DateTime?
+  metadata       Json?
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+
+  user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([channel, deliveryStatus])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  emailAlerts      Boolean  @default(true)
+  smsAlerts        Boolean  @default(true)
+  whatsappAlerts   Boolean  @default(false)
+  inAppAlerts      Boolean  @default(true)
+  renewalReminders Boolean  @default(true)
+  paymentReceipts  Boolean  @default(true)
+  circularNotices  Boolean  @default(true)
+  caseHearings     Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model NotificationTemplate {
+  id               String              @id @default(cuid())
+  code             String              @unique
+  name             String
+  category         String              @default("GENERAL")
+  description      String?
+  subject          String
+  body             String
+  smsText          String?
+  whatsappTemplate String?
+  defaultChannel   NotificationChannel @default(IN_APP)
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([category, isActive])
+  @@map("notification_templates")
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String   // e.g. APPLICATION_APPROVED, PAYMENT_RECORDED, ROLE_UPDATED
+  entityType String   // e.g. Member, Payment, VehiclePass
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  group       String   @default("GENERAL")
+  description String?
+  isPublic    Boolean  @default(false)
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([group, isPublic])
+  @@map("system_settings")
+}
